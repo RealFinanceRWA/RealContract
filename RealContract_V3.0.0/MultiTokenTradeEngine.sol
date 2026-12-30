@@ -3,8 +3,8 @@ pragma solidity ^0.8.19;
 
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/access/AccessControl.sol";
-import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
-import "@openzeppelin/contracts/security/Pausable.sol";
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import "@openzeppelin/contracts/utils/Pausable.sol";
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
@@ -610,6 +610,23 @@ contract MultiTokenTradeEngine is Ownable, AccessControl, ReentrancyGuard, Pausa
         MarketMakerOrder storage order = marketMakerOrders[orderId];
         require(order.isActive, "Order inactive");
         require(order.orderCreator == msg.sender || hasRole(GUARDIAN_ROLE, msg.sender), "No permission");
+        _cancelOrder(orderId, order);
+    }
+
+    /// @dev Permissionless cleanup for expired orders. Without this, an expired
+    ///      BUY order keeps its quantity in reservedBaseInOrders forever
+    ///      (until creator/guardian acts), so _availableBaseInventory stays
+    ///      reduced and new orders against the same vault inventory revert
+    ///      even though the expired order can never trade again.
+    function pruneExpiredOrder(uint256 orderId) external {
+        require(orderId > 0 && orderId < nextOrderId, "Invalid order ID");
+        MarketMakerOrder storage order = marketMakerOrders[orderId];
+        require(order.isActive, "Order inactive");
+        require(block.timestamp > order.expireTime, "Order not expired");
+        _cancelOrder(orderId, order);
+    }
+
+    function _cancelOrder(uint256 orderId, MarketMakerOrder storage order) internal {
 
         order.isActive = false;
         isOrderActive[orderId] = false;
